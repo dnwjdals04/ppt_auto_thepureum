@@ -25,13 +25,26 @@ jobs:
           python - <<'EOF'
           import os
           from huggingface_hub import HfApi
+          # 실패 이유를 ::error:: 로 출력 → 로그인 없이 Actions 요약 화면(Annotations)에 바로 보임
+          def fail(msg):
+              print(f"::error::{msg}")
+              raise SystemExit(1)
           if not os.environ.get("HF_TOKEN"):
-              raise SystemExit("HF_TOKEN is empty. Check GitHub Secrets -> Actions -> HF_TOKEN.")
-          HfApi().upload_folder(
-              folder_path=".",
-              repo_id="hihwapyung/ppt_auto",
-              repo_type="space",
-              ignore_patterns=[".git/*", ".github/*", "docker-compose.yml", "Caddyfile", "out/*", "**/__pycache__/*"],
-              commit_message=f"Sync from GitHub {os.environ['GITHUB_SHA'][:7]}",
-          )
+              fail("HF_TOKEN 이 비어 있어요. GitHub Settings → Secrets → Actions 의 이름이 정확히 HF_TOKEN 인지 확인하세요.")
+          api = HfApi()
+          try:
+              who = api.whoami()
+              print(f"token user: {who.get('name')}")
+          except Exception as e:
+              fail(f"HF_TOKEN 이 유효하지 않아요(삭제·오타·공백). {type(e).__name__}: {str(e)[:200]}")
+          try:
+              api.upload_folder(
+                  folder_path=".",
+                  repo_id="hihwapyung/ppt_auto",
+                  repo_type="space",
+                  ignore_patterns=[".git/*", ".github/*", "docker-compose.yml", "Caddyfile", "out/*", "**/__pycache__/*"],
+                  commit_message=f"Sync from GitHub {os.environ['GITHUB_SHA'][:7]}",
+              )
+          except Exception as e:
+              fail(f"업로드 실패 (토큰 계정: {who.get('name')}, Write 권한 필요). {type(e).__name__}: {str(e)[:300]}")
           EOF
