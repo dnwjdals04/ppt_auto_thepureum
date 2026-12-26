@@ -120,7 +120,7 @@
       </div>
       <div class="card-bd">
         {% if not persistent %}
-          <div class="toast show error">저장소(LYRICS_REPO)가 설정되지 않아, 저장해도 서버가 재시작되면 사라져요.</div>
+          <div class="toast show error">서버에서 {{ missing | join(", ") }} 값이 보이지 않아, 저장해도 서버가 재시작되면 사라져요. Space 설정의 이름·철자를 확인하고 Restart 해주세요.</div>
         {% endif %}
         <form id="saveForm">
           {% for s in songs %}

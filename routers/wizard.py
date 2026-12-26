@@ -108,5 +108,6 @@ def step4(request: Request, plan_id: str):
                 for key, s in (plan_songs(plan) if plan else [])
             ],
             "persistent": lyrics_store.persistent(),
+            "missing": lyrics_store.missing(),
         },
     )

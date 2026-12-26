@@ -21,8 +21,13 @@ _lock = threading.Lock()
 _synced = False
 
 
+def missing() -> list[str]:
+    """영구 저장에 필요한데 서버에서 안 보이는 환경변수 이름"""
+    return [n for n, v in (("LYRICS_REPO", REPO), ("HF_TOKEN", os.getenv("HF_TOKEN"))) if not v]
+
+
 def persistent() -> bool:
-    return bool(REPO and os.getenv("HF_TOKEN"))
+    return not missing()
 
 
 def _sync_once():
