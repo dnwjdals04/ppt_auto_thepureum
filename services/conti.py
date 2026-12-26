@@ -6,12 +6,12 @@ import re
 DATE_RE = re.compile(r"^\W*(\d{1,2})[/.](\d{1,2})(?!\d)")
 SONG_RE = re.compile(r"^\s*\d+\s*[.)]\s*(.+?)\s*$")             # '1. 곡명'
 HEADER_RE = re.compile(r"^\s*[^\w\s(\[=*\-'\"]+\s*(\S.*?)\s*$")  # '❤️ 곡명(Bb)' 처럼 이모지로 시작
-DASH_FORM_RE = re.compile(r"^[\sA-Za-z0-9()'’‘`\-]+$")           # 'Intro(8)-A1-(4)-B'
+DASH_FORM_RE = re.compile(r"^[\sA-Za-z0-9()'’‘`*\-]+$")           # 'Intro(8)-A1-(4)-B'
 PART_RE = re.compile(r"^\s*(세션|싱어)\s*:\s*")                     # '세션: ...' / '싱어: ...'
 # 송폼 단어: Intro/Inter/Outro 등 + 파트 이름(A, A1, B', C2 ...)
 TOKEN_RE = re.compile(r"(?i)(intro|into|inter|interlude|outro|ending|[a-z]\d*'?)")
 KEY_RE = re.compile(r"\s*\(\s*[A-G][#b♭♯]?m?\s*(?:[/→\-~,].*)?\)\s*$")  # 제목 끝 키 표시 '(Bb)' '(G / OG: A)'
-TAG_RE = re.compile(r"^\s*\[(.+?)\]\s*$")           # 가사 파일의 [A1] 같은 파트 표시
+TAG_RE = re.compile(r"^\s*[\[{](.+?)[\]}]\s*$")  # [A1] — '[A2}' '{B}' 처럼 괄호 짝이 틀려도 허용           # 가사 파일의 [A1] 같은 파트 표시
 
 
 def _norm_quote(s: str) -> str:
@@ -110,7 +110,7 @@ def parse_form(form: str) -> list[tuple[str, str]]:
     """
     out = []
     for tok in form.split("-"):
-        tok = _norm_quote(tok)
+        tok = _norm_quote(tok).strip("*").strip()  # 'B2*' 같은 표시 무시
         if not tok:
             continue
         if re.fullmatch(r"(?i)(intro|into)\s*(\(\d+\))?", tok):  # 'Into' 오타도 허용
@@ -146,17 +146,24 @@ def parse_sections(lyrics: str) -> dict[str, list[str]]:
 
 
 def find_section(sections: dict, label: str) -> str | None:
-    """정확히 → 대소문자 무시 → ' 와 숫자 무시 (b → B1, B' → B, A1 → A) 순으로 찾기"""
+    """
+    정확히 → 대소문자 무시 → ' 무시 (B' → B) → 숫자 한쪽에만 있을 때 (b → B1, A1 → A) 순으로 찾기
+    A2 → A1 처럼 숫자가 서로 다르면 다른 파트로 보고 대신 쓰지 않음
+    """
     label = _norm_quote(label)
     if label in sections:
         return label
-    for k in sections:
-        if k.upper() == label.upper():
-            return k
-    loose = lambda s: re.sub(r"[\d']", "", s).upper()
-    for k in sections:
-        if loose(k) == loose(label):
-            return k
+    want = label.replace("'", "").upper()  # 송폼 쪽 ' 만 무시 (B' → [B])
+    for strip_quote in (False, True):
+        for k in sections:
+            if k.upper() == (want if strip_quote else label.upper()):
+                return k
+    m = re.fullmatch(r"([A-Za-z]+)(\d*)", want)
+    if m:
+        for k in sections:
+            km = re.fullmatch(r"([A-Za-z]+)(\d*)", k.upper())
+            if km and km.group(1) == m.group(1) and not (km.group(2) and m.group(2)):
+                return k
     return None
 
 
@@ -312,6 +319,15 @@ Intro(4)-A-A-B-(2)-A-A-B-B-C-C-C
     slides, warns = form_slides(lyr, "Intro(4)-A1-(2)-b-B’-C")
     assert slides == ["가\n나", "다", "", "라\n마", "바"], slides
     assert len(warns) == 2  # b→B1 대체, C 없음
+
+    # '[A2}' 괄호 오타, A2 없으면 A1 로 대신 쓰지 않음, 'B2*' 표시
+    lyr2 = "[A1]\n에이원\n\n[A2}\n에이투\n\n[B]\n비"
+    assert parse_sections(lyr2) == {"A1": ["에이원"], "A2": ["에이투"], "B": ["비"]}
+    assert form_slides(lyr2, "Intro(8)-A1-A2-B-B2*")[0] == ["에이원", "에이투", "비", "비"]
+    assert find_section({"A1": [], "B": []}, "A2") is None
+    assert find_section({"A": []}, "A2") == "A" and find_section({"B1": []}, "b") == "B1"
+    w = parse_conti("3. 나의 백성이 + 주의 나라가 임할 때\n\nIntro(8)-A1-B-(2)-A2-B-B-B2-B2-C2-B2-B2*", datetime.date(2026, 12, 1))
+    assert w[0]["songs"][0]["form"].endswith("B2*"), w
 
     slides, warns = form_slides("가\n나\n다\n\n라", "Intro-A-B")
     assert slides == ["가\n나", "다", "", "라"] and warns
